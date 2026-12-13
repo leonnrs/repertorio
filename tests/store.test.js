@@ -1,13 +1,72 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadSongs, getSongPrefs, setSongPrefs, getSheetUrl, setSheetUrl } from '../lib/store.js';
+import { loadSongs, getSongPrefs, setSongPrefs, getSheetUrl, setSheetUrl,
+  getScriptConn, setScriptConn, upsertRow, getDraft, setDraft, clearDraft, movePrefs } from '../lib/store.js';
 
 const CSV = 'ID,TÍTULO DA MÚSICA,LETRA\n1,AMIGO,"Intro - A E D"\n,  ,\n';
 
 function memStorage(init = {}) {
   const m = new Map(Object.entries(init));
-  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), _m: m };
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), _m: m };
 }
+
+const ROWS = { cabecalho: ['ID', 'TÍTULO DA MÚSICA', 'LETRA'], linhas: [['1', 'AMIGO', 'Intro - A E D'], ['', 'SEM ID', '']] };
+const okApi = { listar: async () => ({ ok: true, ...ROWS, lidoEm: 'x' }) };
+const badApi = { listar: async () => { throw new Error('SEM_INTERNET'); } };
+
+test('com o script: lê pela rede e guarda as linhas', async () => {
+  const storage = memStorage();
+  const r = await loadSongs({ api: okApi, storage });
+  assert.equal(r.source, 'rede');
+  assert.deepEqual(r.songs.map((s) => s.title), ['AMIGO', 'SEM ID']);
+  assert.deepEqual(JSON.parse(storage.getItem('rep.rows')), ROWS);
+});
+
+test('com o script e sem rede: usa as linhas salvas, depois o CSV salvo', async () => {
+  const r1 = await loadSongs({ api: badApi, storage: memStorage({ 'rep.rows': JSON.stringify(ROWS) }) });
+  assert.equal(r1.source, 'salvo');
+  assert.equal(r1.songs.length, 2);
+  const r2 = await loadSongs({ api: badApi, storage: memStorage({ 'rep.csv': CSV }) });
+  assert.deepEqual(r2.songs.map((s) => s.title), ['AMIGO']);
+  await assert.rejects(loadSongs({ api: badApi, storage: memStorage() }), /SEM_DADOS/);
+});
+
+test('conexão do script fica no aparelho e é validada', () => {
+  const storage = memStorage();
+  assert.deepEqual(getScriptConn(storage), { url: '', codigo: '' });
+  assert.equal(setScriptConn({ url: 'https://exemplo.com/exec', codigo: 'c' }, storage), false);
+  assert.equal(setScriptConn({ url: 'https://script.google.com/macros/s/AK/exec', codigo: ' ' }, storage), false);
+  assert.equal(setScriptConn({ url: ' https://script.google.com/macros/s/AK/exec ', codigo: ' abc ' }, storage), true);
+  assert.deepEqual(getScriptConn(storage), { url: 'https://script.google.com/macros/s/AK/exec', codigo: 'abc' });
+});
+
+test('upsertRow troca pela ID, acha música sem ID pelo título e acrescenta nova', () => {
+  const storage = memStorage({ 'rep.rows': JSON.stringify(ROWS) });
+  upsertRow({ ID: '1', 'TÍTULO DA MÚSICA': 'AMIGO', LETRA: 'nova' }, storage);
+  upsertRow({ ID: 'ab12cd34', 'TÍTULO DA MÚSICA': 'SEM ID', LETRA: 'x' }, storage);
+  upsertRow({ ID: 'ffffffff', 'TÍTULO DA MÚSICA': 'NOVA', LETRA: '' }, storage);
+  assert.deepEqual(JSON.parse(storage.getItem('rep.rows')).linhas,
+    [['1', 'AMIGO', 'nova'], ['ab12cd34', 'SEM ID', 'x'], ['ffffffff', 'NOVA', '']]);
+});
+
+test('rascunho: grava, lê e apaga', () => {
+  const storage = memStorage();
+  assert.equal(getDraft('1', storage), null);
+  setDraft('1', { BPM: '90' }, storage);
+  const d = getDraft('1', storage);
+  assert.deepEqual(d.values, { BPM: '90' });
+  assert.ok(d.savedAt);
+  clearDraft('1', storage);
+  assert.equal(getDraft('1', storage), null);
+});
+
+test('movePrefs leva o tom salvo do slug para a ID nova', () => {
+  const storage = memStorage();
+  setSongPrefs('sem-id', { semitones: 2, speed: 4, mode: 'graus', key: null }, storage);
+  movePrefs('sem-id', 'ab12cd34', storage);
+  assert.equal(getSongPrefs('ab12cd34', storage).semitones, 2);
+  assert.equal(storage.getItem('rep.pref.sem-id'), null);
+});
 const okFetch = async () => ({ ok: true, text: async () => CSV });
 const badFetch = async () => { throw new Error('offline'); };
 
