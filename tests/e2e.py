@@ -13,6 +13,42 @@ def check(name, cond, detail=''):
     print(('ok   ' if cond else 'FAIL ') + name + (f' — {detail}' if detail and not cond else ''))
     if not cond: fails.append(name)
 
+FAKE_URL = 'https://script.google.com/macros/s/FAKE/exec'
+FAKE_CODE = 'codigo-de-teste-123'
+def fake_script(page, csv_text):
+    """Imita apps-script/repertorio.gs sobre as linhas do CSV. Devolve o estado (linhas e pedidos recebidos)."""
+    import csv as csvmod, io, uuid
+    rows = list(csvmod.reader(io.StringIO(csv_text)))
+    st = {'cab': [h.strip() for h in rows[0]], 'linhas': rows[1:], 'pedidos': [], 'falhar': None}
+    def obj(l): return {h: (l[i] if i < len(l) else '') for i, h in enumerate(st['cab']) if h}
+    def norm(v): return (v or '').replace('\r\n', '\n').strip()
+    def handle(route):
+        req = route.request
+        st['pedidos'].append({'url': req.url, 'body': req.post_data})
+        if st['falhar']: return route.abort()
+        p = json.loads(req.post_data or '{}'); cab = st['cab']
+        if p.get('codigo') != FAKE_CODE: r = {'ok': False, 'erro': 'Código inválido'}
+        elif p['acao'] == 'listar': r = {'ok': True, 'cabecalho': cab, 'linhas': st['linhas'], 'lidoEm': 'agora'}
+        elif p['acao'] == 'salvar':
+            iid, it = cab.index('ID'), cab.index('TÍTULO DA MÚSICA')
+            idx = [i for i, l in enumerate(st['linhas']) if (norm(l[iid]) == norm(p['id']) if norm(p['id']) else (not norm(l[iid]) and norm(l[it]) == norm(p['titulo'])))]
+            if not idx: r = {'ok': False, 'erro': 'NAO_ENCONTRADA'}
+            else:
+                l = st['linhas'][idx[0]]
+                atuais = {c: l[cab.index(c)] for c, v in p['campos'].items() if norm(l[cab.index(c)]) != norm(v['antes'])}
+                if atuais: r = {'ok': False, 'erro': 'CONFLITO', 'atuais': atuais}
+                else:
+                    for c, v in p['campos'].items(): l[cab.index(c)] = v['depois']
+                    if not norm(l[iid]): l[iid] = uuid.uuid4().hex[:8]
+                    r = {'ok': True, 'linha': obj(l)}
+        elif p['acao'] == 'criar':
+            l = [p['campos'].get(h, '') for h in cab]; l[cab.index('ID')] = uuid.uuid4().hex[:8]
+            st['linhas'].append(l); r = {'ok': True, 'linha': obj(l)}
+        else: r = {'ok': False, 'erro': 'Ação desconhecida'}
+        route.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps(r))
+    page.route(FAKE_URL, handle)
+    return st
+
 try:
     with sync_playwright() as p:
         b = p.chromium.launch(**({'executable_path': os.environ['CHROME']} if os.environ.get('CHROME') else {}), args=['--no-sandbox'])
@@ -117,11 +153,32 @@ try:
         ctx2 = b.new_context(viewport={'width': 390, 'height': 844}); pg2 = ctx2.new_page()
         pg2.on('pageerror', lambda e: errs.append(str(e)))
         pg2.goto('http://localhost:8765/'); pg2.wait_for_selector('#setup')
-        check('sem link: pede o link da planilha', pg2.locator('#url').count() == 1)
-        pg2.fill('#url', 'https://docs.google.com/spreadsheets/d/123/edit'); pg2.click('#setup button')
+        check('sem conexão: pede endereço do script e código', pg2.locator('#surl').count() == 1 and pg2.get_attribute('#scode', 'type') == 'password')
+        check('sem conexão: link CSV continua como opção', pg2.locator('#url').count() == 1)
+        pg2.click('summary'); pg2.fill('#url', 'https://docs.google.com/spreadsheets/d/123/edit'); pg2.click('#csvform button')
         check('link de edição é recusado', 'não é o link CSV' in pg2.inner_text('#err'))
         check('link não fica salvo no código', 'docs.google.com/spreadsheets/d/e/2PACX' not in open(root + '/app.js', encoding='utf-8').read())
         ctx2.close()
+
+        # conectar pelo script
+        ctx3 = b.new_context(viewport={'width': 390, 'height': 844}); pg3 = ctx3.new_page()
+        pg3.on('pageerror', lambda e: errs.append(str(e)))
+        fake = fake_script(pg3, csv)
+        pg3.goto('http://localhost:8765/'); pg3.wait_for_selector('#setup')
+        pg3.fill('#surl', 'https://exemplo.com/exec'); pg3.fill('#scode', FAKE_CODE); pg3.click('#connect')
+        check('endereço fora do formato é recusado', 'endereço' in pg3.inner_text('#err').lower(), pg3.inner_text('#err'))
+        pg3.fill('#surl', FAKE_URL); pg3.fill('#scode', 'errado'); pg3.click('#connect')
+        pg3.wait_for_function("document.getElementById('err').textContent.length > 0")
+        check('código errado: "Código inválido"', 'Código inválido' in pg3.inner_text('#err'), pg3.inner_text('#err'))
+        check('código errado não fica salvo', pg3.evaluate("localStorage.getItem('rep.script.codigo')") is None)
+        pg3.fill('#scode', FAKE_CODE); pg3.click('#connect'); pg3.wait_for_selector('#list li')
+        check('código certo: lista com 132 músicas', pg3.locator('#list li').count() == 132, str(pg3.locator('#list li').count()))
+        check('nenhum pedido tem o código na URL', fake['pedidos'] and all(FAKE_CODE not in q['url'] for q in fake['pedidos']))
+        check('botão "Trocar conexão"', pg3.locator('#relink', has_text='Trocar conexão').count() == 1)
+        fake['falhar'] = True; pg3.reload(); pg3.wait_for_selector('#list li')
+        check('script fora do ar: usa as linhas salvas', pg3.locator('#list li').count() == 132)
+        fake['falhar'] = None
+        ctx3.close()
 
         check('sem erros de script', not errs, str(errs))
         b.close()

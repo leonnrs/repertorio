@@ -70,3 +70,7 @@ button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-c
 .setup h1 { font-size: 32px; line-height: 1.05; margin: 0 0 12px; }
 .setup .hint { font-size: 14px; color: var(--muted); }
 .setup .err { color: var(--chord); min-height: 1.5em; font-size: 15px; }
+
+.setup .lbl { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
+.setup details { margin-top: 28px; }
+.setup summary { color: var(--muted); cursor: pointer; }

@@ -1,4 +1,5 @@
-import { loadSongs, getSongPrefs, setSongPrefs, getSheetUrl, setSheetUrl } from './lib/store.js';
+import { loadSongs, getSongPrefs, setSongPrefs, getSheetUrl, setSheetUrl, getScriptConn, setScriptConn } from './lib/store.js';
+import { createApi, isScriptUrl } from './lib/api.js';
 import { hasChords } from './lib/song.js';
 import { transposeChord, transposeKey, degreeOf, harmonicField, semitonesBetween } from './lib/chords.js';
 import { layoutLines } from './lib/render.js';
@@ -23,9 +24,16 @@ function keysFor(song, p) {
 }
 
 /* ---------- dados ---------- */
-async function refresh(useNetwork) {
+const fetchFn = (...a) => fetch(...a);
+const scriptApi = (conn = getScriptConn(storage)) => (conn.url && conn.codigo ? createApi({ ...conn, fetchFn }) : null);
+const hasConnection = () => !!(getScriptConn(storage).url || getSheetUrl(storage));
+// sem rede pedida: com script, lê só as linhas salvas no aparelho
+const savedOnly = { listar: async () => { throw new Error('SEM_REDE'); } };
+
+async function refresh(useNetwork, api) {
   try {
-    const r = await loadSongs({ url: useNetwork ? getSheetUrl(storage) : '', fetchFn: (...a) => fetch(...a), storage });
+    const conn = scriptApi();
+    const r = await loadSongs({ api: api ?? (conn ? (useNetwork ? conn : savedOnly) : null), url: useNetwork ? getSheetUrl(storage) : '', fetchFn, storage });
     Object.assign(state, r, { error: null });
   } catch (e) {
     if (!state.songs.length) state.error = e.message;
@@ -36,13 +44,13 @@ async function refresh(useNetwork) {
 
 /* ---------- lista ---------- */
 function renderList() {
-  if (!getSheetUrl(storage) && !state.songs.length) { renderSetup(); return; }
+  if (!hasConnection() && !state.songs.length) { renderSetup(); return; }
   if (state.error === 'SEM_DADOS' && state.loading) {
     app.innerHTML = '<p class="msg">Baixando o repertório…</p>';
     return;
   }
   if (state.error === 'SEM_DADOS') {
-    app.innerHTML = `<p class="msg">Não consegui baixar o repertório. Confira a internet e o link da planilha.</p><p class="msg"><button type="button" id="relink">Trocar link da planilha</button></p>`;
+    app.innerHTML = `<p class="msg">Não consegui baixar o repertório. Confira a internet e a conexão com a planilha.</p><p class="msg"><button type="button" id="relink">Trocar conexão</button></p>`;
     document.getElementById('relink').onclick = renderSetup;
     return;
   }
@@ -58,7 +66,7 @@ function renderList() {
       <p class="updated" id="upd-info">${state.updatedAt ? `Atualizado em ${esc(fmtDate(state.updatedAt))}` : ''}</p>
     </header>
     <ul class="songs" id="list"></ul>
-    <p class="msg"><button type="button" id="relink">Trocar link da planilha</button></p>`;
+    <p class="msg"><button type="button" id="relink">Trocar conexão</button></p>`;
   document.getElementById('relink').onclick = renderSetup;
   const list = document.getElementById('list');
   const draw = () => {
@@ -89,21 +97,55 @@ function renderList() {
   });
 }
 
-/* ---------- link da planilha (fica só neste aparelho) ---------- */
+/* ---------- conexão com a planilha (fica só neste aparelho) ---------- */
 function renderSetup() {
+  const conn = getScriptConn(storage);
   app.innerHTML = `
-    <form class="setup" id="setup">
-      <h1>Repertório</h1>
-      <p>Cole o link CSV da planilha publicada. Ele fica salvo só neste aparelho.</p>
-      <p class="hint">No Google Planilhas: Arquivo → Compartilhar → Publicar na web → aba REPERTÓRIO → CSV. O link começa com https://docs.google.com/spreadsheets/d/e/</p>
-      <input id="url" class="search" type="url" inputmode="url" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?…output=csv" value="${esc(getSheetUrl(storage))}" autocomplete="off">
-      <p class="err" id="err" role="alert"></p>
-      <button type="submit">Salvar link</button>
-    </form>`;
-  document.getElementById('setup').addEventListener('submit', async (e) => {
+    <div class="setup" id="setup">
+      <h1>Conectar à planilha</h1>
+      <form id="scriptform">
+        <p>Cole o endereço do script da planilha e o código secreto. Eles ficam salvos só neste aparelho.</p>
+        <label class="lbl" for="surl">Endereço do script</label>
+        <input id="surl" class="search" type="url" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(conn.url)}" autocomplete="off">
+        <label class="lbl" for="scode">Código</label>
+        <input id="scode" class="search" type="password" value="${esc(conn.codigo)}" autocomplete="off">
+        <p class="err" id="err" role="alert"></p>
+        <button type="submit" id="connect">Conectar</button>
+      </form>
+      <details>
+        <summary>Só ler, pelo link CSV publicado</summary>
+        <form id="csvform">
+          <p class="hint">No Google Planilhas: Arquivo → Compartilhar → Publicar na web → aba REPERTÓRIO → CSV. O link começa com https://docs.google.com/spreadsheets/d/e/</p>
+          <input id="url" class="search" type="url" inputmode="url" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?…output=csv" value="${esc(getSheetUrl(storage))}" autocomplete="off">
+          <button type="submit">Salvar link</button>
+        </form>
+      </details>
+    </div>`;
+  const err = document.getElementById('err');
+  document.getElementById('scriptform').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const url = document.getElementById('surl').value.trim();
+    const codigo = document.getElementById('scode').value.trim();
+    if (!isScriptUrl(url)) { err.textContent = 'Esse não é o endereço do script. Ele começa com https://script.google.com/macros/s/ e termina em /exec.'; return; }
+    if (!codigo) { err.textContent = 'Falta o código.'; return; }
+    const btn = document.getElementById('connect');
+    btn.disabled = true; btn.textContent = 'Conectando…'; err.textContent = '';
+    let first;
+    try {
+      first = await createApi({ url, codigo, fetchFn }).listar();
+    } catch (x) {
+      err.textContent = x.message === 'CODIGO' ? 'Código inválido.' : x.message === 'SEM_INTERNET' ? 'Sem internet, ou o endereço não responde.' : `A planilha respondeu: ${x.message}`;
+      btn.disabled = false; btn.textContent = 'Conectar';
+      return;
+    }
+    setScriptConn({ url, codigo }, storage);
+    state.loading = true; state.error = null;
+    await refresh(true, { listar: async () => first });
+  });
+  document.getElementById('csvform').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!setSheetUrl(document.getElementById('url').value, storage)) {
-      document.getElementById('err').textContent = 'Esse não é o link CSV publicado. Ele precisa ter /d/e/ e terminar em output=csv.';
+      err.textContent = 'Esse não é o link CSV publicado. Ele precisa ter /d/e/ e terminar em output=csv.';
       return;
     }
     state.loading = true; state.error = null;
