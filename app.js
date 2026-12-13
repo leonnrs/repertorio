@@ -1,8 +1,9 @@
 import { loadSongs, getSongPrefs, setSongPrefs, getSheetUrl, setSheetUrl, getScriptConn, setScriptConn, getHeader, upsertRow, movePrefs } from './lib/store.js';
-import { renderForm } from './ui/form.js';
-import { themeOptions } from './lib/edit.js';
+import { renderForm, errorText } from './ui/form.js';
+import { themeOptions, keyCell } from './lib/edit.js';
+import { transposeCell } from './lib/cells.js';
 import { createApi, isScriptUrl } from './lib/api.js';
-import { hasChords, rowToSong } from './lib/song.js';
+import { hasChords, rowToSong, parseKeyCell } from './lib/song.js';
 import { transposeChord, transposeKey, degreeOf, harmonicField, semitonesBetween } from './lib/chords.js';
 import { layoutLines } from './lib/render.js';
 
@@ -168,7 +169,7 @@ async function keepAwake(on) {
   } catch { /* não suportado ou recusado */ }
 }
 
-function renderSong(song) {
+function renderSong(song, status = '') {
   const p = getSongPrefs(song.id, storage);
   const save = () => setSongPrefs(song.id, p, storage);
   const withChords = hasChords(song);
@@ -183,11 +184,15 @@ function renderSong(song) {
 
     const askKey = withChords && !p.key && !song.writtenKey;
     const mismatch = withChords && !p.key && song.keyMismatch;
+    const always = withChords && scriptApi() && cur && cur !== song.playKey;
     const notes = [];
     if (askKey) {
       const sug = song.suggestedKey;
       notes.push(`<div class="note"><strong>Em que tom esta música está escrita?</strong> A planilha não diz.${sug ? ` Pelos acordes, parece ${esc(sug)}.` : ''}
         <div class="keys">${KEYS.map((k) => `<button type="button" data-setkey="${k}" aria-pressed="${k === sug}">${k}</button>`).join('')}</div></div>`);
+    } else if (mismatch && scriptApi() && song.originalKey) {
+      notes.push(`<div class="note">Os acordes parecem estar em ${esc(song.keyMismatch)}, mas o tom original é ${esc(song.originalKey)}. Transpor os acordes para ${esc(song.originalKey)}?
+        <div class="keys"><button type="button" id="fixchords">Transpor para ${esc(song.originalKey)}</button><button type="button" data-setkey="${esc(song.keyMismatch)}">Usar ${esc(song.keyMismatch)} só neste aparelho</button></div></div>`);
     } else if (mismatch) {
       notes.push(`<div class="note">O tom original é ${esc(song.writtenKey)}, mas os acordes parecem estar em ${esc(song.keyMismatch)}.
         <div class="keys"><button type="button" data-setkey="${esc(song.keyMismatch)}">Usar ${esc(song.keyMismatch)}</button></div></div>`);
@@ -229,6 +234,8 @@ function renderSong(song) {
           </div>
         </div>
         ${meta.length ? `<p class="meta">${esc(meta.join(' · '))}</p>` : ''}
+        ${always ? `<p class="keys"><button type="button" id="always">Tocar sempre em ${esc(cur)}</button></p>` : ''}
+        <p class="fstatus" id="sstatus" role="status">${esc(status)}</p>
         ${cur ? `<div class="field" aria-label="Campo harmônico de ${esc(cur)}">${harmonicField(cur).map((f) => `<div><b>${esc(f.chord)}</b><small>${esc(f.degree)}</small></div>`).join('')}</div>` : ''}
       </header>
       ${notes.join('')}
@@ -248,6 +255,23 @@ function renderSong(song) {
     document.getElementById('orig').onclick = () => { p.semitones = 0; save(); draw(); };
     app.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => { p.mode = b.dataset.mode; save(); draw(); }; });
     app.querySelectorAll('[data-setkey]').forEach((b) => { b.onclick = () => { p.key = b.dataset.setkey; save(); draw(); }; });
+    const setStatus = (t) => { status = t; document.getElementById('sstatus').textContent = t; };
+    document.getElementById('fixchords')?.addEventListener('click', () => {
+      const campos = {};
+      for (const col of ['LETRA', 'CIFRA']) {
+        const v = song.row[col] ?? '';
+        if (!v.trim()) continue;
+        const d = transposeCell(v, song.keyMismatch, song.originalKey, { cifra: col === 'CIFRA' });
+        if (d !== v) campos[col] = { antes: v, depois: d };
+      }
+      quickSave(song, campos, setStatus);
+    });
+    document.getElementById('always')?.addEventListener('click', () => {
+      const old = song.row['TOM MASCULINO'] ?? '';
+      quickSave(song, { 'TOM MASCULINO': { antes: old, depois: keyCell(cur, parseKeyCell(old).capo) } }, setStatus, (u) => {
+        setSongPrefs(u.id, { ...getSongPrefs(u.id, storage), semitones: 0 }, storage);
+      });
+    });
     bindScroller(p, save);
   };
   draw();
@@ -286,15 +310,39 @@ function bindScroller(p, save) {
 const songHash = (s) => `#m-${encodeURIComponent(s.id)}`;
 
 // Linha gravada pelo script: atualiza a cópia no aparelho e a música na memória, sem "Atualizar".
-function applySaved(linha, oldId) {
+function storeSaved(linha, oldId) {
   upsertRow(linha, storage);
   const updated = rowToSong(linha, state.songs.length);
   if (!updated) return null;
   if (oldId && oldId !== updated.id) movePrefs(oldId, updated.id, storage);
   const k = state.songs.findIndex((s) => s.id === (oldId ?? updated.id));
   if (k >= 0) { updated.index = state.songs[k].index; state.songs[k] = updated; } else state.songs.push(updated);
-  history.replaceState(null, '', `#editar-${encodeURIComponent(updated.id)}`);
   return updated;
+}
+
+function applySaved(linha, oldId) {
+  const updated = storeSaved(linha, oldId);
+  if (updated) history.replaceState(null, '', `#editar-${encodeURIComponent(updated.id)}`);
+  return updated;
+}
+
+// Gravação de um toque na tela da música (corrigir acordes, tocar sempre em…).
+async function quickSave(song, campos, setStatus, onOk) {
+  if (!Object.keys(campos).length) { setStatus('Nada para mudar.'); return; }
+  setStatus('Salvando…');
+  app.querySelectorAll('#fixchords, #always').forEach((b) => { b.disabled = true; });
+  try {
+    const r = await scriptApi().salvar({ id: song.row.ID ?? '', titulo: song.row['TÍTULO DA MÚSICA'] ?? '', campos });
+    const updated = storeSaved(r.linha, song.id);
+    onOk?.(updated);
+    if (updated.id !== song.id) history.replaceState(null, '', songHash(updated));
+    renderSong(updated, 'Salvo');
+  } catch (e) {
+    setStatus(e.message === 'CONFLITO'
+      ? 'A planilha mudou desde a última leitura — nada foi gravado. Toque em Atualizar na lista e tente de novo.'
+      : errorText(e));
+    app.querySelectorAll('#fixchords, #always').forEach((b) => { b.disabled = false; });
+  }
 }
 
 function renderEdit(song) {

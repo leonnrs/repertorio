@@ -2,6 +2,7 @@
 Usa o Chromium do Playwright; para outro navegador, defina a variável CHROME com o caminho do executável."""
 import json, os, sys, subprocess, tempfile, time, pathlib
 from playwright.sync_api import sync_playwright
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')  # console do Windows
 
 root, csv_path = sys.argv[1], sys.argv[2]
 shots = pathlib.Path(sys.argv[3] if len(sys.argv) > 3 else os.path.join(tempfile.gettempdir(), 'shots')); shots.mkdir(exist_ok=True)
@@ -287,6 +288,43 @@ try:
         pg3.click('.ce-tabs >> text=Acordes')
         check('editar a letra mantém o acorde na sílaba', pg3.locator('.ce .ln[data-text="Vem, pode logo entrar"] .sy', has_text='trar').locator('.c').inner_text() == 'D/F#')
         pg3.click('#fback'); pg3.click('#discard-yes'); pg3.wait_for_selector('#cur')
+
+        # corrigir acordes: PODE MORAR AQUI (original D, acordes em C)
+        def abrir(titulo, busca):
+            pg3.goto('http://localhost:8765/'); pg3.wait_for_selector('#list li'); pg3.fill('#q', busca); pg3.click(f'text={titulo}'); pg3.wait_for_selector('#cur')
+        def esperar_sstatus(): pg3.wait_for_function("(document.getElementById('sstatus')?.textContent || '').length > 0 && !document.getElementById('sstatus').textContent.includes('Salvando')")
+        abrir('PODE MORAR AQUI', 'pode morar')
+        check('aviso oferece transpor para o tom original', pg3.locator('.note', has_text='Os acordes parecem estar em C, mas o tom original é D. Transpor os acordes para D?').count() == 1)
+        pg3.click('#fixchords'); esperar_sstatus()
+        sv = pedidos('salvar')[-1]['campos']
+        linha = next(l for l in fake['linhas'] if l[cab.index('TÍTULO DA MÚSICA')] == 'PODE MORAR AQUI')
+        check('corrigir envia LETRA transposta, sem TOM ORIGINAL', list(sv) == ['LETRA'] and sv['LETRA']['antes'] != sv['LETRA']['depois'], str(list(sv)))
+        check('LETRA gravada com acordes em D', ' D ' in linha[cab.index('LETRA')] or ' D\n' in linha[cab.index('LETRA')])
+        check('depois de corrigir, o aviso some', pg3.locator('.note', has_text='parecem estar').count() == 0)
+        check('faixa do campo harmônico é a do tom de tocar (D)', pg3.locator('.field b').first.inner_text() == pg3.inner_text('#cur') == 'D', pg3.inner_text('#cur'))
+
+        # corrigir acordes pela seção Tons do formulário: ELE VEM (original F, acordes em E)
+        abrir_edicao('ELE VEM', 'ele vem'); secao('Tons')
+        check('seção Tons oferece transpor', pg3.locator('.form .note', has_text='Os acordes parecem estar em E, mas o tom original é F.').count() == 1)
+        letra0 = pg3.input_value('[data-col="LETRA"]'); pg3.click('#fix-in-form')
+        check('transpor no formulário muda a LETRA no campo', pg3.input_value('[data-col="LETRA"]') != letra0)
+        pg3.click('#save'); esperar_status()
+        sv = pedidos('salvar')[-1]['campos']
+        check('salvar envia a LETRA transposta, TOM ORIGINAL igual', 'LETRA' in sv and 'TOM ORIGINAL' not in sv, str(list(sv)))
+        pg3.click('#fback'); pg3.wait_for_selector('#cur')
+
+        # tocar sempre em: A TUA PROMESSA +½ duas vezes
+        abrir('A TUA PROMESSA', 'promessa')
+        check('sem botão "Tocar sempre" no tom salvo', pg3.locator('#always').count() == 0)
+        pg3.click('#up'); pg3.click('#up')
+        check('aparece "Tocar sempre em E"', pg3.inner_text('#always') == 'Tocar sempre em E', pg3.inner_text('#always') if pg3.locator('#always').count() else 'sem botão')
+        pg3.click('#always'); esperar_sstatus()
+        sv = pedidos('salvar')[-1]['campos']
+        check('pedido TOM MASCULINO vazio → E', sv == {'TOM MASCULINO': {'antes': '', 'depois': 'E'}}, str(sv))
+        pg3.reload(); pg3.wait_for_selector('#cur')
+        check('recarregar abre em E com faixa de E', pg3.inner_text('#cur') == 'E' and pg3.locator('.field b').first.inner_text() == 'E')
+        check('mostra Original: D · tocando em E', 'Original: D · tocando em E' in pg3.inner_text('.meta'), pg3.inner_text('.meta'))
+        check('ajuste local zerado (sem botão)', pg3.locator('#always').count() == 0)
         ctx3.close()
 
         check('sem erros de script', not errs, str(errs))

@@ -2,6 +2,7 @@
 import { FIELDS, SECTIONS, KEYS24, keyCell, readKeyCell, changedFields, tooLong, LIMITE_CELULA } from '../lib/edit.js';
 import { getDraft, setDraft, clearDraft } from '../lib/store.js';
 import { openCifraEditor } from './cifra-editor.js';
+import { transposeCell } from '../lib/cells.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtDraft = (s) => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ''); };
@@ -14,7 +15,7 @@ const ERRORS = {
   CODIGO: 'Código inválido. Confira a conexão com a planilha.',
   TITULO_VAZIO: 'O título é obrigatório.',
 };
-const errorText = (e) => (e.message === 'TEXTO_GRANDE' ? bigText(e.coluna) : e.message === 'COLUNA_INEXISTENTE'
+export const errorText = (e) => (e.message === 'TEXTO_GRANDE' ? bigText(e.coluna) : e.message === 'COLUNA_INEXISTENTE'
   ? `A planilha não tem a coluna ${e.coluna}. Nada foi gravado.` : ERRORS[e.message] ?? `Nada foi gravado. A planilha respondeu: ${e.message}`);
 const labelOf = (col) => FIELDS.find((f) => f.col === col)?.label ?? col;
 const bigText = (col) => `O texto de ${labelOf(col)} passa do limite de uma célula (${LIMITE_CELULA.toLocaleString('pt-BR')} caracteres).`;
@@ -35,6 +36,7 @@ export function renderForm(app, o) {
   let status = '';
   let conflict = null; // { COL: valor atual na planilha }
   let saving = false;
+  let fixed = false; // acordes já transpostos neste formulário
 
   const valuesFromRow = () => Object.fromEntries(fields.map((f) => [f.col, row[f.col] ?? '']));
   let values = valuesFromRow();
@@ -71,6 +73,24 @@ export function renderForm(app, o) {
     return `<label class="lbl" for="${id}">${esc(f.label)}${req ? ' *' : ''}</label><input id="${id}" data-col="${esc(f.col)}" value="${v}"${list}${req} autocomplete="off">`;
   }
 
+  function fixHtml() {
+    if (fixed || !song?.keyMismatch || !song.originalKey) return '';
+    return `<div class="note">Os acordes parecem estar em ${esc(song.keyMismatch)}, mas o tom original é ${esc(song.originalKey)}. Transpor os acordes para ${esc(song.originalKey)}?
+      <div class="keys"><button type="button" id="fix-in-form">Transpor para ${esc(song.originalKey)}</button></div></div>`;
+  }
+
+  function fixChords() {
+    values = collect();
+    for (const col of ['LETRA', 'CIFRA']) {
+      if (!(col in values) || !String(values[col]).trim()) continue;
+      values[col] = transposeCell(values[col], song.keyMismatch, song.originalKey, { cifra: col === 'CIFRA' });
+    }
+    fixed = true;
+    if (dirty()) setDraft(draftKey(), values, storage);
+    status = `Acordes transpostos para ${song.originalKey} — toque em Salvar.`;
+    draw();
+  }
+
   function conflictHtml() {
     if (!conflict) return '';
     return `<div class="conflict note"><strong>A planilha mudou enquanto você editava.</strong> Nada desta música foi gravado. Escolha, campo a campo:
@@ -101,7 +121,7 @@ export function renderForm(app, o) {
         ${SECTIONS.map((sec) => {
           const fs = fields.filter((f) => f.section === sec);
           if (!fs.length && !(sec === 'Cifra' && missingCifra)) return '';
-          const body = sec === 'Cifra' && missingCifra ? '<p class="hint">A planilha ainda não tem a coluna CIFRA.</p>' : fs.map(fieldControl).join('');
+          const body = (sec === 'Tons' ? fixHtml() : '') + (sec === 'Cifra' && missingCifra ? '<p class="hint">A planilha ainda não tem a coluna CIFRA.</p>' : fs.map(fieldControl).join(''));
           return `<details class="sec-form" data-sec="${esc(sec)}" ${open.has(sec) ? 'open' : ''}><summary>${esc(sec)}</summary><div class="fields">${body}</div></details>`;
         }).join('')}
       </form>`;
@@ -194,6 +214,7 @@ export function renderForm(app, o) {
     form.addEventListener('change', onChange);
     app.querySelectorAll('details.sec-form').forEach((d) => d.addEventListener('toggle', () => { if (d.open) open.add(d.dataset.sec); else open.delete(d.dataset.sec); }));
     document.getElementById('fback').onclick = exit;
+    document.getElementById('fix-in-form')?.addEventListener('click', fixChords);
     const keep = document.getElementById('draft-keep');
     if (keep) keep.onclick = () => { values = { ...values, ...pendingDraft.values }; pendingDraft = null; draw(); };
     const drop = document.getElementById('draft-drop');
