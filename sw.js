@@ -1,7 +1,8 @@
 // Guarda os arquivos do app para abrir sem internet. Troque VERSION a cada publicação.
-const VERSION = 'v5';
+const VERSION = 'v6';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
-  'lib/chords.js', 'lib/csv.js', 'lib/song.js', 'lib/store.js', 'lib/render.js'];
+  'lib/chords.js', 'lib/csv.js', 'lib/song.js', 'lib/store.js', 'lib/render.js',
+  'lib/syllables.js', 'lib/cifra.js', 'lib/cells.js', 'lib/api.js', 'lib/edit.js', 'ui/form.js', 'ui/cifra-editor.js'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
