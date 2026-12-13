@@ -1,5 +1,5 @@
 // Editor de cifra com pincel (abas Letra | Acordes). Guarda o texto no formato da coluna CIFRA via onChange.
-import { fromCifra, fromLetra, toCifra, lyricsText, setLyrics, paint, appendChord, removeChord, sequenceFor, chordsIn } from '../lib/cifra.js';
+import { fromCifra, fromLetra, toCifra, lyricsText, setLyrics, paint, appendChord, removeChord, sequenceFor } from '../lib/cifra.js';
 import { harmonicField } from '../lib/chords.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -31,8 +31,8 @@ export function openCifraEditor(el, o) {
   };
   const emit = () => o.onChange(toCifra(doc));
   const otherChord = () => other.root + other.kind + (other.bass ? `/${other.bass}` : '');
-  const chip = (chord, small) => `<button type="button" class="chip ${!seqMode && brush === chord ? 'act' : ''}" data-chord="${esc(chord)}">${esc(chord)}${small ? `<small>${esc(small)}</small>` : ''}</button>`;
-  // depois de pôr um acorde, o "Outro…" fecha (o acorde montado já virou botão)
+  const chip = (chord, small) => `<button type="button" class="chip ${!seqMode && brush === chord ? 'act' : ''}" data-chord="${esc(chord)}">${esc(chord)}<small>${esc(small)}</small></button>`;
+  // depois de pôr um acorde, o "Outro…" fecha para a barra voltar a ficar baixa (o acorde montado continua escolhido)
   const placed = () => { other.open = false; emit(); draw(); };
 
   // acorde para o próximo toque; avança a sequência quando ela está valendo
@@ -63,14 +63,11 @@ export function openCifraEditor(el, o) {
       ? (seqMode ? `Sequência: ${si.seq.map(esc).join(' ')} ▸ próximo: <b>${esc(si.seq[si.pos])}</b>`
         : `Sequência: ${si.seq.map(esc).join(' ')} <button type="button" class="seqon">seguir a sequência</button>`)
       : '';
-    const inField = new Set(field.map((f) => f.chord));
-    const used = chordsIn(doc).filter((c) => !inField.has(c));
     return `<div class="ce-pal">
       <p class="ce-key">${esc(legend)}</p>
       <p class="ce-seq">${seq}</p>
       <div class="chips">
         ${field.map((f) => chip(f.chord, f.degree)).join('')}
-        ${used.map((c) => chip(c, '')).join('')}
         <button type="button" class="chip tool ${other.open ? 'act' : ''}" data-other>Outro…</button>
         <button type="button" class="chip tool ${!seqMode && brush === '' ? 'act' : ''}" data-eraser>Borracha</button>
       </div>

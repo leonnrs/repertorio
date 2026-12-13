@@ -1,14 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fromCifra, toCifra, fromLetra, lyricsText, setLyrics, paint, appendChord, removeChord, sequenceFor, chordsIn } from '../lib/cifra.js';
-
-test('chordsIn: acordes da música, sem repetir, na ordem em que aparecem', () => {
-  const d = paint(fromCifra('[A]\nD/F#       Em\nQuando a manhã chegar\n\n[Intro]\nBm  D/F#  G'), 1, 1, 'A7 E');
-  assert.deepEqual(chordsIn(d), ['D/F#', 'A7', 'E', 'Em', 'Bm', 'G']);
-  const comSeq = fromLetra('Refrão - C G/B Am - 1 5 6m\nTe louvarei');
-  assert.deepEqual(chordsIn(comSeq), ['C', 'G/B', 'Am']);
-  assert.deepEqual(chordsIn(fromCifra('Só letra')), []);
-});
+import { fromCifra, toCifra, fromLetra, lyricsText, setLyrics, paint, appendChord, removeChord, sequenceFor } from '../lib/cifra.js';
 
 const chorded = (line) => line.syl.filter((s) => s.chord).map((s) => [s.text, s.chord]);
 const CIFRA = '[Estrofe]\nD          Em\nQuando a manhã chegar\n\n[Intro]\nBm  D  G';
