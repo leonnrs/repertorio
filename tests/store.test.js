@@ -1,0 +1,82 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { loadSongs, getSongPrefs, setSongPrefs, getSheetUrl, setSheetUrl } from '../lib/store.js';
+
+const CSV = 'ID,TÍTULO DA MÚSICA,LETRA\n1,AMIGO,"Intro - A E D"\n,  ,\n';
+
+function memStorage(init = {}) {
+  const m = new Map(Object.entries(init));
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), _m: m };
+}
+const okFetch = async () => ({ ok: true, text: async () => CSV });
+const badFetch = async () => { throw new Error('offline'); };
+
+test('rede ok: lê, salva e diz a origem', async () => {
+  const storage = memStorage();
+  const r = await loadSongs({ url: 'x', fetchFn: okFetch, storage });
+  assert.equal(r.source, 'rede');
+  assert.deepEqual(r.songs.map((s) => s.title), ['AMIGO']);
+  assert.equal(storage.getItem('rep.csv'), CSV);
+  assert.ok(r.updatedAt);
+});
+
+test('rede falha com dados salvos: usa o salvo', async () => {
+  const storage = memStorage({ 'rep.csv': CSV, 'rep.updatedAt': '2026-12-13T10:00:00' });
+  const r = await loadSongs({ url: 'x', fetchFn: badFetch, storage });
+  assert.equal(r.source, 'salvo');
+  assert.equal(r.updatedAt, '2026-12-13T10:00:00');
+  assert.equal(r.songs.length, 1);
+});
+
+test('resposta HTTP de erro conta como falha de rede', async () => {
+  const storage = memStorage({ 'rep.csv': CSV });
+  const r = await loadSongs({ url: 'x', fetchFn: async () => ({ ok: false, text: async () => '<html>' }), storage });
+  assert.equal(r.source, 'salvo');
+});
+
+test('resposta que não é a planilha (HTML) não sobrescreve o salvo', async () => {
+  const storage = memStorage({ 'rep.csv': CSV });
+  const r = await loadSongs({ url: 'x', fetchFn: async () => ({ ok: true, text: async () => '<!DOCTYPE html><p>login</p>' }), storage });
+  assert.equal(r.source, 'salvo');
+  assert.equal(storage.getItem('rep.csv'), CSV);
+});
+
+test('sem link configurado usa o salvo', async () => {
+  const storage = memStorage({ 'rep.csv': CSV });
+  const r = await loadSongs({ url: '', fetchFn: okFetch, storage });
+  assert.equal(r.source, 'salvo');
+});
+
+test('rede falha sem nada salvo: SEM_DADOS', async () => {
+  await assert.rejects(loadSongs({ url: 'x', fetchFn: badFetch, storage: memStorage() }), /SEM_DADOS/);
+});
+
+test('storage que lança erro não derruba o carregamento', async () => {
+  const storage = { getItem() { throw new Error('bloqueado'); }, setItem() { throw new Error('bloqueado'); } };
+  const r = await loadSongs({ url: 'x', fetchFn: okFetch, storage });
+  assert.equal(r.songs.length, 1);
+});
+
+test('preferências por música: padrão, salvar e ler', () => {
+  const storage = memStorage();
+  assert.deepEqual(getSongPrefs('1', storage), { semitones: 0, speed: 3, mode: 'acordes', key: null });
+  setSongPrefs('1', { semitones: 2, speed: 5, mode: 'graus', key: 'D' }, storage);
+  assert.deepEqual(getSongPrefs('1', storage), { semitones: 2, speed: 5, mode: 'graus', key: 'D' });
+  assert.deepEqual(getSongPrefs('2', storage).semitones, 0);
+});
+
+test('preferência corrompida volta ao padrão', () => {
+  const storage = memStorage({ 'rep.pref.1': '{quebrado' });
+  assert.equal(getSongPrefs('1', storage).mode, 'acordes');
+});
+
+test('link da planilha fica só no aparelho, e só aceita CSV publicado do Google', () => {
+  const storage = memStorage();
+  assert.equal(getSheetUrl(storage), '');
+  const good = 'https://docs.google.com/spreadsheets/d/e/2PACX-abc/pub?gid=0&single=true&output=csv';
+  assert.equal(setSheetUrl('  ' + good + ' ', storage), true);
+  assert.equal(getSheetUrl(storage), good);
+  assert.equal(setSheetUrl('https://docs.google.com/spreadsheets/d/123/edit?usp=drivesdk', storage), false);
+  assert.equal(setSheetUrl('https://exemplo.com/a.csv', storage), false);
+  assert.equal(getSheetUrl(storage), good);
+});
