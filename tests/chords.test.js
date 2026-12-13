@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseChord, isChordToken, transposeChord, transposeKey, degreeOf, harmonicField, bestKey, keyFit } from '../lib/chords.js';
+import { parseChord, isChordToken, transposeChord, transposeKey, degreeOf, harmonicField, bestKey, keyFit, semitonesBetween } from '../lib/chords.js';
+
+test('semitonesBetween', () => {
+  assert.equal(semitonesBetween('G', 'A'), 2);
+  assert.equal(semitonesBetween('A', 'G'), -2);
+  assert.equal(semitonesBetween('C', 'F#'), 6);
+  assert.equal(semitonesBetween('Am', 'Bm'), 2);
+});
 
 test('parseChord separa raiz, sufixo e baixo', () => {
   assert.deepEqual(parseChord('F#m7'), { root: 'F#', suffix: 'm7', bass: null });
