@@ -72,6 +72,17 @@ try:
         pg.fill('#q', 'pode morar'); pg.click('text=PODE MORAR AQUI'); pg.wait_for_selector('#cur')
         check('aviso de tom que não bate', pg.locator('.note', has_text='parecem estar em C').count() == 1)
 
+        # tom original × tom de tocar: SER MAIS DO QUE TER (original F, masculino G, acordes em F)
+        pg.goto('http://localhost:8765/'); pg.wait_for_selector('#list li')
+        pg.fill('#q', 'ser mais do que'); pg.click('text=SER MAIS DO QUE TER'); pg.wait_for_selector('#cur')
+        check('abre no tom masculino G', pg.inner_text('#cur') == 'G', pg.inner_text('#cur'))
+        check('campo harmônico do masculino', pg.locator('.field b').all_inner_texts() == ['G', 'Am', 'Bm', 'C', 'D', 'Em', 'F#°'], str(pg.locator('.field b').all_inner_texts()))
+        check('mostra Original: F · tocando em G', 'Original: F · tocando em G' in pg.inner_text('.meta'), pg.inner_text('.meta'))
+        check('acordes em F tocados em G (F vira G)', 'Bb' not in pg.inner_text('#sheet') and 'C' in pg.locator('.sec .ch').all_inner_texts(), str(pg.locator('.sec .ch').all_inner_texts()[:6]))
+        pg.click('#up'); cur2 = pg.inner_text('#cur')
+        check('+½: campo harmônico acompanha o tom novo', cur2 != 'G' and pg.locator('.field b').first.inner_text() == cur2 and ('tocando em ' + cur2) in pg.inner_text('.meta'), cur2)
+        pg.click('#orig')
+
         # Task 8
         pg.goto('http://localhost:8765/'); pg.wait_for_selector('#list li')
         pg.fill('#q', 'baú'); pg.click('text=BAÚ DE MADEIRA'); pg.wait_for_selector('#play')

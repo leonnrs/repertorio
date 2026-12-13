@@ -1,6 +1,6 @@
 import { loadSongs, getSongPrefs, setSongPrefs, getSheetUrl, setSheetUrl } from './lib/store.js';
 import { hasChords } from './lib/song.js';
-import { transposeChord, transposeKey, degreeOf, harmonicField } from './lib/chords.js';
+import { transposeChord, transposeKey, degreeOf, harmonicField, semitonesBetween } from './lib/chords.js';
 import { layoutLines } from './lib/render.js';
 
 const app = document.getElementById('app');
@@ -11,6 +11,16 @@ const state = { songs: [], updatedAt: null, source: null, query: '', theme: '', 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const norm = (s) => s.normalize('NFD').replace(/\p{Mn}/gu, '').toLowerCase();
 const fmtDate = (s) => { if (!s) return ''; const d = new Date(s); return isNaN(d) ? '' : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }); };
+
+// Tons de uma música na tela: base = tom em que os acordes estão escritos (TOM ORIGINAL ou o escolhido
+// no aparelho); start = tom de tocar salvo (TOM MASCULINO, senão o original); cur = tom mostrado agora.
+function keysFor(song, p) {
+  const base = p.key || song.writtenKey || song.suggestedKey;
+  const start = song.playKey ?? base;
+  const cur = start ? transposeKey(start, p.semitones) : null;
+  const shift = base && start ? semitonesBetween(base, start) + p.semitones : p.semitones;
+  return { base, start, cur, shift };
+}
 
 /* ---------- dados ---------- */
 async function refresh(useNetwork) {
@@ -58,9 +68,8 @@ function renderList() {
       .sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'));
     list.innerHTML = items.length
       ? items.map((s) => {
-          const p = getSongPrefs(s.id, storage);
-          const base = p.key || s.writtenKey;
-          const k = base ? transposeKey(base, p.semitones) : hasChords(s) ? '?' : '';
+          const { cur } = keysFor(s, getSongPrefs(s.id, storage));
+          const k = cur ?? (hasChords(s) ? '?' : '');
           return `<li><a href="#m-${encodeURIComponent(s.id)}"><span class="t">${esc(s.title)}</span><span class="k">${esc(k)}</span><span class="s">${esc(s.theme ? s.theme.toLowerCase() : 'sem tema')}${hasChords(s) ? '' : ' · só letra'}</span></a></li>`;
         }).join('')
       : `<li class="msg">Nenhuma música encontrada${q ? ` para “${esc(state.query)}”` : ''}.</li>`;
@@ -120,10 +129,9 @@ function renderSong(song) {
   const withChords = hasChords(song);
 
   const draw = () => {
-    const base = p.key || song.writtenKey;
-    const cur = base ? transposeKey(base, p.semitones) : null;
+    const { base, cur, shift: by } = keysFor(song, p);
     const spellKey = cur || 'C';
-    const chordOf = (t) => transposeChord(t, p.semitones, spellKey);
+    const chordOf = (t) => transposeChord(t, by, spellKey);
     const degOf = (t) => (base ? degreeOf(t, base) : '?');
     const mode = base ? p.mode : 'acordes';
     const fns = mode === 'graus' ? [degOf] : mode === 'ambos' ? [chordOf, degOf] : [chordOf];
@@ -136,7 +144,7 @@ function renderSong(song) {
       notes.push(`<div class="note"><strong>Em que tom esta música está escrita?</strong> A planilha não diz.${sug ? ` Pelos acordes, parece ${esc(sug)}.` : ''}
         <div class="keys">${KEYS.map((k) => `<button type="button" data-setkey="${k}" aria-pressed="${k === sug}">${k}</button>`).join('')}</div></div>`);
     } else if (mismatch) {
-      notes.push(`<div class="note">A planilha diz ${esc(song.writtenKey)}, mas os acordes parecem estar em ${esc(song.keyMismatch)}.
+      notes.push(`<div class="note">O tom original é ${esc(song.writtenKey)}, mas os acordes parecem estar em ${esc(song.keyMismatch)}.
         <div class="keys"><button type="button" data-setkey="${esc(song.keyMismatch)}">Usar ${esc(song.keyMismatch)}</button></div></div>`);
     }
 
@@ -155,7 +163,8 @@ function renderSong(song) {
       return `<div class="sec"><strong>${esc(b.name)}</strong>${toks}</div>`;
     }).join('');
 
-    const meta = [song.capo ? `Capo na ${song.capo}ª casa` : '', song.bpm ? `${song.bpm} BPM` : '', song.ritmo].filter(Boolean);
+    const orig = song.originalKey ? `Original: ${song.originalKey}${cur && cur !== song.originalKey ? ` · tocando em ${cur}` : ''}` : '';
+    const meta = [orig, song.capo ? `Capo na ${song.capo}ª casa` : '', song.bpm ? `${song.bpm} BPM` : '', song.ritmo].filter(Boolean);
     app.innerHTML = `
       <header class="bar">
         <div class="row">

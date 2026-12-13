@@ -81,15 +81,23 @@ test('CIFRA tem prioridade sobre LETRA', () => {
   assert.equal(s.blocks[0].name, 'Intro');
 });
 
-test('tom escrito: masculino com capo', () => {
-  const s = rowToSong(row({ 'TOM ORIGINAL': 'F', 'TOM MASCULINO': 'E (Capo 1ª casa)', LETRA: 'Intro - C#m B E B A' }), 0);
-  assert.equal(s.writtenKey, 'E');
-  assert.equal(s.capo, 1);
+test('acordes contam como escritos no TOM ORIGINAL; música abre no TOM MASCULINO', () => {
+  const s = rowToSong(row({ 'TOM ORIGINAL': 'F', 'TOM MASCULINO': 'G', LETRA: 'Estrofe - F Gm Am Bb C Dm' }), 0);
+  assert.equal(s.writtenKey, 'F'); assert.equal(s.originalKey, 'F'); assert.equal(s.playKey, 'G'); assert.equal(s.keyMismatch, null);
 });
 
-test('tom escrito: entre masculino e original, vence o que encaixa nos acordes', () => {
-  const s = rowToSong(row({ 'TOM ORIGINAL': 'F', 'TOM MASCULINO': 'G', LETRA: 'Estrofe - F Gm Am Bb C Dm' }), 0);
-  assert.equal(s.writtenKey, 'F');
+test('masculino com capo e acordes no tom do masculino: aviso de tom que não bate', () => {
+  const s = rowToSong(row({ 'TOM ORIGINAL': 'F', 'TOM MASCULINO': 'E (Capo 1ª casa)', LETRA: 'Intro - C#m B E B A' }), 0);
+  assert.equal(s.writtenKey, 'F'); assert.equal(s.playKey, 'E'); assert.equal(s.capo, 1); assert.equal(s.keyMismatch, 'E');
+});
+
+test('sem TOM ORIGINAL: writtenKey nulo, sugestão pelos acordes, playKey do masculino', () => {
+  const s = rowToSong(row({ 'TOM MASCULINO': 'D', LETRA: 'Intro - Bm D G\nRefrão - Em A D F#m' }), 0);
+  assert.equal(s.writtenKey, null); assert.equal(s.suggestedKey, 'D'); assert.equal(s.playKey, 'D');
+});
+
+test('song.row guarda a linha', () => {
+  assert.equal(rowToSong(row({ ID: 'ab12cd34' }), 0).row.ID, 'ab12cd34');
 });
 
 test('sem tom: writtenKey nulo e sugestão pelo encaixe', () => {
