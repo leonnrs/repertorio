@@ -1,6 +1,7 @@
 // Formulário de edição por seções. Grava pela ponte do script (lib/api.js); rascunho no aparelho a cada alteração.
 import { FIELDS, SECTIONS, KEYS24, keyCell, readKeyCell, changedFields, tooLong, LIMITE_CELULA } from '../lib/edit.js';
 import { getDraft, setDraft, clearDraft } from '../lib/store.js';
+import { openCifraEditor } from './cifra-editor.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtDraft = (s) => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ''); };
@@ -21,8 +22,7 @@ const bigText = (col) => `O texto de ${labelOf(col)} passa do limite de uma cél
 /**
  * @param {HTMLElement} app
  * @param {{song: object|null, header: string[], themes: string[], api: object, storage: Storage,
- *          onSaved: (linha: object, oldId: string|null) => object|null, onExit: (song: object|null) => void,
- *          renderCifra?: (el: HTMLElement, ctx: object) => void}} o
+ *          onSaved: (linha: object, oldId: string|null) => object|null, onExit: (song: object|null) => void}} o
  */
 export function renderForm(app, o) {
   const { header, themes, api, storage } = o;
@@ -63,7 +63,7 @@ export function renderForm(app, o) {
     const id = `f-${FIELDS.indexOf(f)}`;
     if (f.col === 'CIFRA') {
       return `<div class="cifra-host" id="cifra-host"></div>
-        <label class="lbl" for="${id}">Texto da cifra</label><textarea id="${id}" data-col="CIFRA" rows="10" spellcheck="false">${v}</textarea>`;
+        <textarea id="${id}" data-col="CIFRA" hidden>${v}</textarea>`;
     }
     if (f.long) return `<label class="lbl" for="${id}">${esc(f.label)}</label><textarea id="${id}" data-col="${esc(f.col)}" rows="12">${v}</textarea>`;
     const list = f.col === 'TEMA SUGERIDO' ? ' list="temas"' : '';
@@ -201,7 +201,12 @@ export function renderForm(app, o) {
     app.querySelectorAll('[data-mine]').forEach((b) => { b.onclick = () => resolve(b.dataset.mine, true); });
     app.querySelectorAll('[data-theirs]').forEach((b) => { b.onclick = () => resolve(b.dataset.theirs, false); });
     const host = document.getElementById('cifra-host');
-    if (host && o.renderCifra) o.renderCifra(host, { song, values, setCifra: (text) => { const ta = app.querySelector('[data-col="CIFRA"]'); ta.value = text; onChange(); } });
+    if (host) {
+      const orig = readKeyCell(values['TOM ORIGINAL']).key;
+      const key = orig || song?.suggestedKey || null;
+      openCifraEditor(host, { cifra: values.CIFRA, letra: values.LETRA, key, keyGuessed: !orig && !!key,
+        onChange: (text) => { app.querySelector('[data-col="CIFRA"]').value = text; onChange(); } });
+    }
   }
 
   draw();

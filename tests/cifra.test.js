@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fromCifra, toCifra, fromLetra, lyricsText, setLyrics, paint, appendChord, sequenceFor } from '../lib/cifra.js';
+import { fromCifra, toCifra, fromLetra, lyricsText, setLyrics, paint, appendChord, removeChord, sequenceFor } from '../lib/cifra.js';
 
 const chorded = (line) => line.syl.filter((s) => s.chord).map((s) => [s.text, s.chord]);
 const CIFRA = '[Estrofe]\nD          Em\nQuando a manhã chegar\n\n[Intro]\nBm  D  G';
@@ -68,4 +68,10 @@ test('setLyrics: linha removida leva os acordes; linha nova entra sem acordes', 
 
 test('lyricsText: cabeçalhos e letra, sem linhas de acordes sobre a letra', () => {
   assert.equal(lyricsText(fromCifra(CIFRA)), '[Estrofe]\nQuando a manhã chegar\n\n[Intro]\nBm  D  G');
+});
+
+test('removeChord tira um acorde da linha só de acordes sem mexer no original', () => {
+  const d = fromCifra('[Intro]\nBm  D  G');
+  assert.equal(toCifra(removeChord(d, 1, 1)), '[Intro]\nBm  G');
+  assert.equal(toCifra(d), '[Intro]\nBm  D  G');
 });
