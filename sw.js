@@ -1,5 +1,5 @@
 // Guarda os arquivos do app para abrir sem internet. Troque VERSION a cada publicação.
-const VERSION = 'v9';
+const VERSION = 'v10';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   'lib/chords.js', 'lib/csv.js', 'lib/song.js', 'lib/store.js', 'lib/render.js',
   'lib/syllables.js', 'lib/cifra.js', 'lib/cells.js', 'lib/api.js', 'lib/edit.js', 'ui/form.js', 'ui/cifra-editor.js'];
@@ -7,7 +7,7 @@ const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest
 // O GitHub Pages às vezes entrega arquivos vazios. Reserva: os mesmos arquivos num commit fixo, pelo jsDelivr.
 // A cada publicação: grave os arquivos do app num commit e depois aponte RESERVA para ele
 // (o teste "a reserva aponta para um commit com os mesmos arquivos" confere).
-const RESERVA = 'https://cdn.jsdelivr.net/gh/leonnrs/repertorio@7f621989fcc771516e4636182314a5875ab5ed74/';
+const RESERVA = 'https://cdn.jsdelivr.net/gh/leonnrs/repertorio@aa061519806adf6d517000c554e6f6ff4839a8d9/';
 const TIPOS = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
   webmanifest: 'application/manifest+json', png: 'image/png' };
 
