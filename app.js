@@ -1,6 +1,8 @@
-import { loadSongs, getSongPrefs, setSongPrefs, getSheetUrl, setSheetUrl, getScriptConn, setScriptConn } from './lib/store.js';
+import { loadSongs, getSongPrefs, setSongPrefs, getSheetUrl, setSheetUrl, getScriptConn, setScriptConn, getHeader, upsertRow, movePrefs } from './lib/store.js';
+import { renderForm } from './ui/form.js';
+import { themeOptions } from './lib/edit.js';
 import { createApi, isScriptUrl } from './lib/api.js';
-import { hasChords } from './lib/song.js';
+import { hasChords, rowToSong } from './lib/song.js';
 import { transposeChord, transposeKey, degreeOf, harmonicField, semitonesBetween } from './lib/chords.js';
 import { layoutLines } from './lib/render.js';
 
@@ -39,7 +41,7 @@ async function refresh(useNetwork, api) {
     if (!state.songs.length) state.error = e.message;
   }
   if (useNetwork) state.loading = false;
-  route();
+  if (!editing()) route(); // não apaga o formulário aberto
 }
 
 /* ---------- lista ---------- */
@@ -57,7 +59,7 @@ function renderList() {
   const themes = [...new Set(state.songs.map((s) => s.theme).filter(Boolean))].sort();
   app.innerHTML = `
     <header class="top">
-      <h1>Repertório <button id="upd" type="button">Atualizar</button></h1>
+      <h1>Repertório <button id="upd" type="button">Atualizar</button>${scriptApi() ? ' <button id="new" type="button">+ Nova música</button>' : ''}</h1>
       <input id="q" class="search" type="search" placeholder="Buscar música" value="${esc(state.query)}" autocomplete="off">
       <div class="chips" role="group" aria-label="Filtrar por tema">
         <button type="button" data-theme="" aria-pressed="${!state.theme}">Todas</button>
@@ -68,6 +70,7 @@ function renderList() {
     <ul class="songs" id="list"></ul>
     <p class="msg"><button type="button" id="relink">Trocar conexão</button></p>`;
   document.getElementById('relink').onclick = renderSetup;
+  document.getElementById('new')?.addEventListener('click', () => { location.hash = '#nova'; });
   const list = document.getElementById('list');
   const draw = () => {
     const q = norm(state.query.trim());
@@ -212,6 +215,7 @@ function renderSong(song) {
         <div class="row">
           <button type="button" id="back" aria-label="Voltar para a lista">‹</button>
           <h1>${esc(song.title)}</h1>
+          ${scriptApi() ? '<button type="button" id="edit">Editar</button>' : ''}
         </div>
         <div class="row" style="margin-top:8px">
           <div class="key" role="group" aria-label="Tom">
@@ -237,6 +241,7 @@ function renderSong(song) {
       </div>`;
 
     document.getElementById('back').onclick = () => { location.hash = ''; };
+    document.getElementById('edit')?.addEventListener('click', () => { location.hash = `#editar-${encodeURIComponent(song.id)}`; });
     const shift = (n) => { p.semitones = ((p.semitones + n + 18) % 12) - 6; save(); draw(); };
     document.getElementById('down').onclick = () => shift(-1);
     document.getElementById('up').onclick = () => shift(1);
@@ -277,9 +282,45 @@ function bindScroller(p, save) {
   document.getElementById('sheet').onclick = stop;
 }
 
+/* ---------- edição ---------- */
+const songHash = (s) => `#m-${encodeURIComponent(s.id)}`;
+
+// Linha gravada pelo script: atualiza a cópia no aparelho e a música na memória, sem "Atualizar".
+function applySaved(linha, oldId) {
+  upsertRow(linha, storage);
+  const updated = rowToSong(linha, state.songs.length);
+  if (!updated) return null;
+  if (oldId && oldId !== updated.id) movePrefs(oldId, updated.id, storage);
+  const k = state.songs.findIndex((s) => s.id === (oldId ?? updated.id));
+  if (k >= 0) { updated.index = state.songs[k].index; state.songs[k] = updated; } else state.songs.push(updated);
+  history.replaceState(null, '', `#editar-${encodeURIComponent(updated.id)}`);
+  return updated;
+}
+
+function renderEdit(song) {
+  keepAwake(false);
+  renderForm(app, {
+    song,
+    header: getHeader(storage),
+    themes: themeOptions(state.songs),
+    api: scriptApi(),
+    storage,
+    onSaved: applySaved,
+    onExit: (s) => { location.hash = s ? songHash(s) : ''; },
+  });
+}
+
 /* ---------- rotas ---------- */
+const editing = () => /^#(editar-|nova$)/.test(location.hash) && !!document.getElementById('form');
+
 function route() {
   if (scroll) scroll.on = false;
+  const e = /^#editar-(.+)$/.exec(location.hash);
+  if ((e || location.hash === '#nova') && scriptApi()) {
+    const s = e && state.songs.find((x) => x.id === decodeURIComponent(e[1]));
+    if (e && !s) { renderList(); return; }
+    renderEdit(s ?? null); window.scrollTo(0, 0); return;
+  }
   const m = /^#m-(.+)$/.exec(location.hash);
   const song = m && state.songs.find((s) => s.id === decodeURIComponent(m[1]));
   if (song) { renderSong(song); window.scrollTo(0, 0); return; }

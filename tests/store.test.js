@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadSongs, getSongPrefs, setSongPrefs, getSheetUrl, setSheetUrl,
-  getScriptConn, setScriptConn, upsertRow, getDraft, setDraft, clearDraft, movePrefs } from '../lib/store.js';
+  getScriptConn, setScriptConn, upsertRow, getDraft, setDraft, clearDraft, movePrefs, getHeader } from '../lib/store.js';
 
 const CSV = 'ID,TÍTULO DA MÚSICA,LETRA\n1,AMIGO,"Intro - A E D"\n,  ,\n';
 
@@ -138,4 +138,9 @@ test('link da planilha fica só no aparelho, e só aceita CSV publicado do Googl
   assert.equal(setSheetUrl('https://docs.google.com/spreadsheets/d/123/edit?usp=drivesdk', storage), false);
   assert.equal(setSheetUrl('https://exemplo.com/a.csv', storage), false);
   assert.equal(getSheetUrl(storage), good);
+});
+
+test('getHeader: cabeçalho salvo pelo script, ou vazio', () => {
+  assert.deepEqual(getHeader(memStorage()), []);
+  assert.deepEqual(getHeader(memStorage({ 'rep.rows': JSON.stringify(ROWS) })), ['ID', 'TÍTULO DA MÚSICA', 'LETRA']);
 });

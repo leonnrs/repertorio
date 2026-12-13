@@ -74,3 +74,19 @@ button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-c
 .setup .lbl { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
 .setup details { margin-top: 28px; }
 .setup summary { color: var(--muted); cursor: pointer; }
+
+/* formulário de edição */
+.form { padding-bottom: 48px; }
+.form .bar .row { gap: 8px; }
+.form .save, #edit, #new { font-size: 15px; }
+.fstatus { margin: 6px 0 0; min-height: 1.3em; font-size: 14px; color: var(--muted); }
+.sec-form { border-top: 1px solid var(--line, #ddd); padding: 0 16px; }
+.sec-form summary { padding: 14px 0; font-weight: 600; cursor: pointer; }
+.sec-form .fields { padding-bottom: 16px; }
+.form .lbl { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
+.form input, .form textarea, .form select { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 8px; }
+.form textarea { font-family: ui-monospace, monospace; font-size: 14px; }
+.keyrow { display: grid; grid-template-columns: 6em 1fr 3em 5em; gap: 8px; align-items: center; margin: 8px 0; }
+.keyrow .kl { font-size: 14px; color: var(--muted); }
+.conflict .cf { margin-top: 12px; }
+.conflict .cfv pre { white-space: pre-wrap; margin: 2px 0 6px; max-height: 8em; overflow: auto; }

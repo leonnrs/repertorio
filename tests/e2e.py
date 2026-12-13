@@ -19,7 +19,9 @@ def fake_script(page, csv_text):
     """Imita apps-script/repertorio.gs sobre as linhas do CSV. Devolve o estado (linhas e pedidos recebidos)."""
     import csv as csvmod, io, uuid
     rows = list(csvmod.reader(io.StringIO(csv_text)))
-    st = {'cab': [h.strip() for h in rows[0]], 'linhas': rows[1:], 'pedidos': [], 'falhar': None}
+    st = {'cab': [h.strip() for h in rows[0]], 'linhas': rows[1:], 'pedidos': [], 'falhar': None, 'forcar': None}
+    if 'CIFRA' not in st['cab']:  # a planilha real ganha a coluna CIFRA na instalação
+        st['cab'].append('CIFRA'); st['linhas'] = [l + [''] for l in st['linhas']]
     def obj(l): return {h: (l[i] if i < len(l) else '') for i, h in enumerate(st['cab']) if h}
     def norm(v): return (v or '').replace('\r\n', '\n').strip()
     def handle(route):
@@ -28,6 +30,7 @@ def fake_script(page, csv_text):
         if st['falhar']: return route.abort()
         p = json.loads(req.post_data or '{}'); cab = st['cab']
         if p.get('codigo') != FAKE_CODE: r = {'ok': False, 'erro': 'Código inválido'}
+        elif st['forcar']: r = {'ok': False, 'erro': st['forcar']}
         elif p['acao'] == 'listar': r = {'ok': True, 'cabecalho': cab, 'linhas': st['linhas'], 'lidoEm': 'agora'}
         elif p['acao'] == 'salvar':
             iid, it = cab.index('ID'), cab.index('TÍTULO DA MÚSICA')
@@ -178,6 +181,81 @@ try:
         fake['falhar'] = True; pg3.reload(); pg3.wait_for_selector('#list li')
         check('script fora do ar: usa as linhas salvas', pg3.locator('#list li').count() == 132)
         fake['falhar'] = None
+
+        # formulário de edição (mesmo contexto, já conectado)
+        def pedidos(acao): return [json.loads(q['body']) for q in fake['pedidos'] if json.loads(q['body'] or '{}').get('acao') == acao]
+        def abrir_edicao(titulo, busca):
+            pg3.goto('http://localhost:8765/'); pg3.wait_for_selector('#list li')
+            pg3.fill('#q', busca); pg3.click(f'text={titulo}'); pg3.wait_for_selector('#edit'); pg3.click('#edit'); pg3.wait_for_selector('#form')
+        def secao(nome):
+            d = pg3.locator('details.sec-form', has=pg3.locator('summary', has_text=nome))
+            if d.get_attribute('open') is None: d.locator('summary').click()
+        def esperar_status(): pg3.wait_for_function("(document.getElementById('fstatus')?.textContent || '').length > 0 && !document.getElementById('fstatus').textContent.includes('Salvando')")
+        abrir_edicao('A TUA PROMESSA', 'promessa')
+        check('formulário: título preenchido', pg3.input_value('[data-col="TÍTULO DA MÚSICA"]') == 'A TUA PROMESSA')
+        secao('Ritmo'); pg3.fill('[data-col="BPM"]', '130'); pg3.click('#save'); esperar_status()
+        check('salvar mostra "Salvo"', pg3.inner_text('#fstatus') == 'Salvo', pg3.inner_text('#fstatus'))
+        sv = pedidos('salvar')
+        check('salvar manda só o BPM, com o valor antigo', sv and sv[-1]['campos'] == {'BPM': {'antes': '123', 'depois': '130'}}, str(sv[-1]['campos'] if sv else None))
+        pg3.click('#fback'); pg3.wait_for_selector('#cur')
+        check('a música mostra o BPM novo sem Atualizar', '130 BPM' in pg3.inner_text('.meta'), pg3.inner_text('.meta'))
+
+        # conflito: a planilha mudou por fora
+        cab = fake['cab']; linha = next(l for l in fake['linhas'] if l[cab.index('TÍTULO DA MÚSICA')] == 'A TUA PROMESSA')
+        linha[cab.index('BPM')] = '140'
+        pg3.click('#edit'); pg3.wait_for_selector('#form'); secao('Ritmo'); pg3.fill('[data-col="BPM"]', '135'); pg3.click('#save')
+        pg3.wait_for_selector('.conflict')
+        txt = pg3.inner_text('.conflict')
+        check('conflito mostra as duas versões', 'Na planilha agora' in txt and '140' in txt and 'Sua versão' in txt and '135' in txt, txt)
+        pg3.click('text=Ficar com a minha'); esperar_status()
+        check('"Ficar com a minha" grava', linha[cab.index('BPM')] == '135' and pg3.inner_text('#fstatus') == 'Salvo', linha[cab.index('BPM')])
+
+        # sem internet ao salvar: rascunho fica
+        fake['falhar'] = True
+        pg3.fill('[data-col="BPM"]', '150'); pg3.click('#save'); esperar_status()
+        check('sem internet: nada gravado, rascunho guardado', 'Sem internet — nada foi gravado. O rascunho fica guardado neste aparelho.' in pg3.inner_text('#fstatus'), pg3.inner_text('#fstatus'))
+        fake['falhar'] = None
+        pg3.reload(); pg3.wait_for_selector('#form')
+        check('recarregar oferece o rascunho', pg3.locator('.draft', has_text='Você tem um rascunho de').count() == 1)
+        pg3.click('#draft-keep'); secao('Ritmo')
+        check('continuar o rascunho traz o BPM 150', pg3.input_value('[data-col="BPM"]') == '150', pg3.input_value('[data-col="BPM"]'))
+        pg3.click('#save'); esperar_status()
+        check('rascunho salvo some', pg3.evaluate("Object.keys(localStorage).filter(k => k.startsWith('rep.draft.')).length") == 0)
+
+        # digitar e recarregar sem salvar
+        secao('Música'); pg3.fill('[data-col="AUTOR"]', 'Autor de teste'); pg3.reload(); pg3.wait_for_selector('#form')
+        check('digitar sem salvar também guarda rascunho', pg3.locator('.draft').count() == 1)
+        pg3.click('#draft-drop')
+        check('descartar o rascunho volta ao valor da planilha', pg3.locator('.draft').count() == 0 and pg3.input_value('[data-col="AUTOR"]') != 'Autor de teste')
+
+        # sair com alterações
+        pg3.fill('[data-col="AUTOR"]', 'Outro'); pg3.click('#fback')
+        check('sair com alterações pergunta', pg3.locator('.discard', has_text='Descartar alterações?').count() == 1)
+        pg3.click('#discard-yes'); pg3.wait_for_selector('#cur')
+
+        # texto grande: recusado sem pedido
+        pg3.click('#edit'); pg3.wait_for_selector('#form'); secao('Letra')
+        n0 = len(fake['pedidos'])
+        pg3.fill('[data-col="LETRA"]', 'x' * 50001); pg3.click('#save'); esperar_status()
+        check('letra acima de 50.000 recusada sem pedido', 'passa do limite de uma célula (50.000 caracteres)' in pg3.inner_text('#fstatus') and len(fake['pedidos']) == n0, pg3.inner_text('#fstatus'))
+        pg3.click('#fback'); pg3.click('#discard-yes'); pg3.wait_for_selector('#cur')
+
+        # título duplicado (erro do script)
+        pg3.click('#edit'); pg3.wait_for_selector('#form'); secao('Ritmo'); pg3.fill('[data-col="BPM"]', '99')
+        fake['forcar'] = 'TITULO_DUPLICADO'; pg3.click('#save'); esperar_status(); fake['forcar'] = None
+        check('título duplicado mostra a mensagem', 'Há mais de uma música com este título e sem ID na planilha.' in pg3.inner_text('#fstatus'), pg3.inner_text('#fstatus'))
+        pg3.click('#fback'); pg3.click('#discard-yes'); pg3.wait_for_selector('#cur')
+
+        # música nova
+        pg3.goto('http://localhost:8765/'); pg3.wait_for_selector('#list li'); pg3.click('#new'); pg3.wait_for_selector('#form')
+        pg3.click('#save'); esperar_status()
+        check('título vazio impede salvar', 'título' in pg3.inner_text('#fstatus').lower() and not pedidos('criar'))
+        pg3.fill('[data-col="TÍTULO DA MÚSICA"]', 'MÚSICA NOVA DE TESTE'); secao('Ritmo'); pg3.fill('[data-col="COMPASSO"]', '6/8')
+        pg3.click('#save'); esperar_status()
+        cr = pedidos('criar')
+        check('nova música: pedido criar com título e compasso', cr and cr[-1]['campos'].get('TÍTULO DA MÚSICA') == 'MÚSICA NOVA DE TESTE' and cr[-1]['campos'].get('COMPASSO') == '6/8', str(cr[-1] if cr else None))
+        pg3.goto('http://localhost:8765/'); pg3.wait_for_selector('#list li'); pg3.fill('#q', 'nova de teste')
+        check('nova música aparece na lista', pg3.locator('#list .t').all_inner_texts() == ['MÚSICA NOVA DE TESTE'])
         ctx3.close()
 
         check('sem erros de script', not errs, str(errs))
