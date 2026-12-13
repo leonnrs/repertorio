@@ -96,6 +96,11 @@ test('sem TOM ORIGINAL: writtenKey nulo, sugestão pelos acordes, playKey do mas
   assert.equal(s.writtenKey, null); assert.equal(s.suggestedKey, 'D'); assert.equal(s.playKey, 'D');
 });
 
+test('acordes encaixam melhor no masculino que no original: aviso mesmo com encaixe parcial', () => {
+  const s = rowToSong(row({ 'TOM ORIGINAL': 'B', 'TOM MASCULINO': 'E', LETRA: 'Intro - A E C#m B\nRefrão - A E C#m B' }), 0);
+  assert.equal(s.keyMismatch, 'E');
+});
+
 test('song.row guarda a linha', () => {
   assert.equal(rowToSong(row({ ID: 'ab12cd34' }), 0).row.ID, 'ab12cd34');
 });
