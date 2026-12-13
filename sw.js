@@ -1,5 +1,5 @@
 // Guarda os arquivos do app para abrir sem internet. Troque VERSION a cada publicação.
-const VERSION = 'v6';
+const VERSION = 'v7';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   'lib/chords.js', 'lib/csv.js', 'lib/song.js', 'lib/store.js', 'lib/render.js',
   'lib/syllables.js', 'lib/cifra.js', 'lib/cells.js', 'lib/api.js', 'lib/edit.js', 'ui/form.js', 'ui/cifra-editor.js'];
