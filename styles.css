@@ -112,11 +112,12 @@ button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-c
 .chline .chc, .chline .plus { min-width: 44px; min-height: 40px; font-weight: 700; color: var(--chord); }
 .ce-pal { position: sticky; bottom: 0; background: var(--bg, #fff); border-top: 1px solid var(--line, #ddd); padding: 8px 0 10px; z-index: 2; }
 .ce-key, .ce-seq { margin: 2px 0; font-size: 14px; color: var(--muted); min-height: 1.2em; }
-.ce-pal .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.ce-pal .chip { display: inline-flex; flex-direction: column; align-items: center; min-width: 48px; padding: 6px 8px; font-weight: 700; }
+.ce-pal .chips { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 6px; margin-top: 6px; padding: 4px 3px; }
+.ce-pal .chip { flex: none; display: inline-flex; flex-direction: column; align-items: center; min-width: 48px; padding: 6px 8px; font-weight: 700; }
 .ce-pal .chip small { font-weight: 400; color: var(--muted); font-size: 11px; }
 .ce-pal .chip.act, .ce-other .act { outline: 3px solid var(--chord); }
 .ce-other { margin-top: 8px; display: grid; gap: 6px; }
-.ce-other .roots, .ce-other .kinds { display: flex; flex-wrap: wrap; gap: 4px; }
+.ce-other .roots, .ce-other .kinds { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 4px; }
+.ce-other .roots button, .ce-other .kinds button { flex: none; }
 .ce-other button { min-width: 40px; min-height: 36px; }
 .ce-other select { width: auto; }

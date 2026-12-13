@@ -1,5 +1,5 @@
 // Editor de cifra com pincel (abas Letra | Acordes). Guarda o texto no formato da coluna CIFRA via onChange.
-import { fromCifra, fromLetra, toCifra, lyricsText, setLyrics, paint, appendChord, removeChord, sequenceFor } from '../lib/cifra.js';
+import { fromCifra, fromLetra, toCifra, lyricsText, setLyrics, paint, appendChord, removeChord, sequenceFor, chordsIn } from '../lib/cifra.js';
 import { harmonicField } from '../lib/chords.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -30,6 +30,10 @@ export function openCifraEditor(el, o) {
     return { seq, sec, pos: (seqPos.get(sec) ?? 0) % seq.length };
   };
   const emit = () => o.onChange(toCifra(doc));
+  const otherChord = () => other.root + other.kind + (other.bass ? `/${other.bass}` : '');
+  const chip = (chord, small) => `<button type="button" class="chip ${!seqMode && brush === chord ? 'act' : ''}" data-chord="${esc(chord)}">${esc(chord)}${small ? `<small>${esc(small)}</small>` : ''}</button>`;
+  // depois de pôr um acorde, o "Outro…" fecha (o acorde montado já virou botão)
+  const placed = () => { other.open = false; emit(); draw(); };
 
   // acorde para o próximo toque; avança a sequência quando ela está valendo
   function takeChord() {
@@ -59,11 +63,14 @@ export function openCifraEditor(el, o) {
       ? (seqMode ? `Sequência: ${si.seq.map(esc).join(' ')} ▸ próximo: <b>${esc(si.seq[si.pos])}</b>`
         : `Sequência: ${si.seq.map(esc).join(' ')} <button type="button" class="seqon">seguir a sequência</button>`)
       : '';
+    const inField = new Set(field.map((f) => f.chord));
+    const used = chordsIn(doc).filter((c) => !inField.has(c));
     return `<div class="ce-pal">
       <p class="ce-key">${esc(legend)}</p>
       <p class="ce-seq">${seq}</p>
       <div class="chips">
-        ${field.map((f) => `<button type="button" class="chip ${!seqMode && brush === f.chord ? 'act' : ''}" data-chord="${esc(f.chord)}">${esc(f.chord)}<small>${esc(f.degree)}</small></button>`).join('')}
+        ${field.map((f) => chip(f.chord, f.degree)).join('')}
+        ${used.map((c) => chip(c, '')).join('')}
         <button type="button" class="chip tool ${other.open ? 'act' : ''}" data-other>Outro…</button>
         <button type="button" class="chip tool ${!seqMode && brush === '' ? 'act' : ''}" data-eraser>Borracha</button>
       </div>
@@ -71,7 +78,6 @@ export function openCifraEditor(el, o) {
         <div class="roots">${ROOTS.map((r) => `<button type="button" data-root="${r}" class="${other.root === r ? 'act' : ''}">${r}</button>`).join('')}</div>
         <div class="kinds">${KINDS.map(([v, t]) => `<button type="button" data-kind="${v}" class="${other.kind === v ? 'act' : ''}">${t}</button>`).join('')}</div>
         <label>Baixo <select aria-label="Baixo"><option value="">—</option>${ROOTS.map((r) => `<option ${other.bass === r ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
-        <button type="button" class="use">Usar ${esc(other.root + other.kind + (other.bass ? `/${other.bass}` : ''))}</button>
       </div>` : ''}
       ${!seqMode && brush ? `<p class="hint">Pincel: <b>${esc(brush)}</b></p>` : ''}
     </div>`;
@@ -106,7 +112,7 @@ export function openCifraEditor(el, o) {
       const chord = takeChord();
       if (chord == null) return;
       doc = paint(doc, l, Number(b.dataset.s), chord === '' ? null : chord);
-      emit(); draw();
+      placed();
     }));
     el.querySelectorAll('.plus').forEach((b) => b.addEventListener('click', () => {
       const l = Number(b.dataset.l);
@@ -114,7 +120,7 @@ export function openCifraEditor(el, o) {
       const chord = takeChord();
       if (!chord) return;
       doc = appendChord(doc, l, chord);
-      emit(); draw();
+      placed();
     }));
     el.querySelectorAll('.chc').forEach((b) => b.addEventListener('click', () => {
       cur = Number(b.dataset.l);
@@ -125,13 +131,11 @@ export function openCifraEditor(el, o) {
     el.querySelector('[data-eraser]')?.addEventListener('click', () => { brush = ''; seqMode = false; other.open = false; draw(); });
     el.querySelector('[data-other]')?.addEventListener('click', () => { other.open = !other.open; draw(); });
     el.querySelector('.seqon')?.addEventListener('click', () => { seqMode = true; draw(); });
-    el.querySelectorAll('[data-root]').forEach((b) => b.addEventListener('click', () => { other.root = b.dataset.root; draw(); }));
-    el.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => { other.kind = b.dataset.kind; draw(); }));
-    el.querySelector('.ce-other select')?.addEventListener('change', (e) => { other.bass = e.target.value; draw(); });
-    el.querySelector('.ce-other .use')?.addEventListener('click', () => {
-      brush = other.root + other.kind + (other.bass ? `/${other.bass}` : '');
-      seqMode = false; other.open = false; draw();
-    });
+    // montar no "Outro…" já escolhe o acorde: nota, tipo e baixo ajustam o pincel na hora
+    const pick = () => { brush = otherChord(); seqMode = false; draw(); };
+    el.querySelectorAll('[data-root]').forEach((b) => b.addEventListener('click', () => { other.root = b.dataset.root; pick(); }));
+    el.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => { other.kind = b.dataset.kind; pick(); }));
+    el.querySelector('.ce-other select')?.addEventListener('change', (e) => { other.bass = e.target.value; pick(); });
   }
 
   draw();
