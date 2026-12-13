@@ -120,6 +120,8 @@ Tudo por `POST` com corpo JSON `text/plain`, sempre com `codigo`; `doGet` só re
 2. Instalar o script na planilha real e implantar.
 3. Configurar o app no celular e no computador com endereço + código.
 4. Depois de usar por um tempo, o Leon decide se despublica o CSV.
+
+**Conferido na cópia (13/12/2026, script versão 2):** a "Tabela_1" vai de A1 até a linha 997 e termina na coluna LETRA (TEMA SUGERIDO fica fora dela). A coluna CIFRA foi criada dentro da tabela, à esquerda de LETRA (o menu da tabela só oferece "inserir à esquerda" na última coluna; a posição não importa, o script acha as colunas pelo nome). **O tipo da coluna CIFRA deve ser "Texto"** (na cópia ela chegou a ficar como porcentagem; voltou para Texto pelo menu da coluna → Editar tipo de coluna). Música criada pelo app entra na primeira linha vazia, dentro da tabela. Medido: listar ≈1,9 s, salvar ≈1,7–2,5 s, criar + listar ≈4 s. Ida e volta sem conversão conferida com "6/8", "4:30", "=SOMA(1)", emoji, acentos e quebra de linha; conflito, COLUNA_INEXISTENTE e CIFRA gravada e relida, tudo ok.
 O teste de gravação na cópia ("teste de gravação v1") pode ser arquivado quando o script de verdade estiver no ar.
 
 ## Decisões do Claude (corrigíveis)
