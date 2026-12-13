@@ -1,9 +1,10 @@
-"""Verificação de tela com Playwright. Uso: python3 -I tests/e2e.py <pasta-do-app> <csv> [saida-screenshots]"""
-import json, sys, subprocess, time, pathlib
+"""Verificação de tela com Playwright. Uso: python3 -I tests/e2e.py <pasta-do-app> <csv> [saida-screenshots]
+Usa o Chromium do Playwright; para outro navegador, defina a variável CHROME com o caminho do executável."""
+import json, os, sys, subprocess, tempfile, time, pathlib
 from playwright.sync_api import sync_playwright
 
 root, csv_path = sys.argv[1], sys.argv[2]
-shots = pathlib.Path(sys.argv[3] if len(sys.argv) > 3 else '/tmp/shots'); shots.mkdir(exist_ok=True)
+shots = pathlib.Path(sys.argv[3] if len(sys.argv) > 3 else os.path.join(tempfile.gettempdir(), 'shots')); shots.mkdir(exist_ok=True)
 csv = pathlib.Path(csv_path).read_text(encoding='utf-8')
 srv = subprocess.Popen([sys.executable, '-m', 'http.server', '8765', '-d', root], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(0.8)
@@ -14,7 +15,7 @@ def check(name, cond, detail=''):
 
 try:
     with sync_playwright() as p:
-        b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+        b = p.chromium.launch(**({'executable_path': os.environ['CHROME']} if os.environ.get('CHROME') else {}), args=['--no-sandbox'])
         ctx = b.new_context(viewport={'width': 390, 'height': 844})
         ctx.add_init_script(f"if(!localStorage.getItem('rep.csv'))localStorage.setItem('rep.csv',{json.dumps(csv)})")
         pg = ctx.new_page(); errs = []
@@ -108,7 +109,7 @@ try:
         check('sem link: pede o link da planilha', pg2.locator('#url').count() == 1)
         pg2.fill('#url', 'https://docs.google.com/spreadsheets/d/123/edit'); pg2.click('#setup button')
         check('link de edição é recusado', 'não é o link CSV' in pg2.inner_text('#err'))
-        check('link não fica salvo no código', 'docs.google.com/spreadsheets/d/e/2PACX' not in open(root + '/app.js').read())
+        check('link não fica salvo no código', 'docs.google.com/spreadsheets/d/e/2PACX' not in open(root + '/app.js', encoding='utf-8').read())
         ctx2.close()
 
         check('sem erros de script', not errs, str(errs))
