@@ -11,7 +11,25 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<main id="app" aria-live="polite"><p class="msg">Carregando o repertório…</p></main>
+<main id="app" aria-live="polite"><p class="msg" data-inicio>Carregando o repertório…</p></main>
+<script>
+// Fora do app.js de propósito: se algum arquivo do app chegar vazio, o app.js não roda.
+(function () {
+  function travado() { return !!document.querySelector('#app [data-inicio]'); }
+  if ('serviceWorker' in navigator) {
+    var tinha = !!navigator.serviceWorker.controller;
+    // versão nova instalada: recarrega para usar os arquivos novos (e para destravar um app que não abriu)
+    navigator.serviceWorker.addEventListener('controllerchange', function () { if (tinha || travado()) location.reload(); });
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+  setTimeout(function () {
+    if (!travado()) return;
+    document.getElementById('app').innerHTML = '<p class="msg">O app não abriu: o servidor mandou um arquivo incompleto.</p>' +
+      '<p class="msg"><button type="button" id="retry">Tentar de novo</button></p>';
+    document.getElementById('retry').onclick = function () { location.reload(); };
+  }, 8000);
+})();
+</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

@@ -22,8 +22,9 @@ async function instalar(respostas) {
   const { runInNewContext } = await import('node:vm');
   const handlers = {};
   const guardado = new Map();
+  const tipos = new Map();
   const tentativas = new Map();
-  const cache = { put: async (k, r) => { guardado.set(String(k), await r.text()); }, addAll: async () => { throw new Error('addAll não deve ser usado'); } };
+  const cache = { put: async (k, r) => { guardado.set(String(k), await r.text()); tipos.set(String(k), r.headers?.get?.('Content-Type') ?? null); }, addAll: async () => { throw new Error('addAll não deve ser usado'); } };
   const ctx = {
     self: { addEventListener: (t, fn) => { handlers[t] = fn; }, skipWaiting: async () => {}, location: { origin: 'https://x' } },
     caches: { open: async () => cache, keys: async () => [], delete: async () => true, match: async () => undefined },
@@ -36,15 +37,18 @@ async function instalar(respostas) {
       const { status = 200, body = 'x' } = respostas(base, n);
       return { ok: status >= 200 && status < 300, status, text: async () => body, clone() { return this; }, arrayBuffer: async () => new TextEncoder().encode(body).buffer };
     },
-    URL, Promise, Date, Error, TextEncoder,
+    URL, Promise, Date, Error, TextEncoder, Response,
   };
   runInNewContext(read('sw.js'), ctx);
   let espera;
   handlers.install({ waitUntil: (p) => { espera = p; } });
   let erro = null;
   await espera.catch((e) => { erro = e; });
-  return { guardado, erro, tentativas };
+  return { guardado, tipos, erro, tentativas };
 }
+
+const RESERVA = /const RESERVA = '([^']+)'/.exec(read('sw.js'))?.[1] ?? '';
+const naReserva = (url) => url.startsWith(RESERVA);
 
 test('sw.js não guarda arquivo vazio: tenta de novo e guarda o conteúdo certo', async () => {
   const { guardado, erro } = await instalar((url, n) => (url === 'lib/edit.js' && n === 1 ? { body: '' } : { body: 'conteúdo de ' + url }));
@@ -53,11 +57,36 @@ test('sw.js não guarda arquivo vazio: tenta de novo e guarda o conteúdo certo'
   assert.ok([...guardado.values()].every((b) => b.length > 0));
 });
 
-test('sw.js desiste da instalação (fica a versão anterior) se um arquivo continua vazio', async () => {
-  const { guardado, erro, tentativas } = await instalar((url) => (url === 'lib/edit.js' ? { body: '' } : { body: 'ok' }));
+test('sw.js busca na reserva (jsDelivr, commit fixo) o arquivo que o GitHub Pages entrega vazio', async () => {
+  const { guardado, tipos, erro } = await instalar((url) => {
+    if (naReserva(url)) return { body: 'reserva de ' + url.slice(RESERVA.length) };
+    return url === 'lib/edit.js' || url === './' ? { body: '' } : { body: 'ok' };
+  });
+  assert.equal(erro, null);
+  assert.match(RESERVA, /^https:\/\/cdn\.jsdelivr\.net\/gh\/leonnrs\/repertorio@[0-9a-f]{40}\/$/);
+  assert.equal(guardado.get('lib/edit.js'), 'reserva de lib/edit.js');
+  assert.equal(guardado.get('./'), 'reserva de index.html', 'a página inicial vem do index.html da reserva');
+  assert.match(tipos.get('./'), /^text\/html/, 'jsDelivr manda html como texto puro; o app guarda como página');
+  assert.match(tipos.get('lib/edit.js'), /javascript/);
+});
+
+test('sw.js desiste da instalação (fica a versão anterior) se o arquivo vem vazio também da reserva', async () => {
+  const { guardado, erro } = await instalar((url) => (url.endsWith('lib/edit.js') ? { body: '' } : { body: 'ok' }));
   assert.ok(erro, 'a instalação deve falhar');
   assert.equal(guardado.size, 0, 'nada é guardado pela metade');
-  assert.ok(tentativas.get('lib/edit.js') >= 3);
+});
+
+test('a reserva aponta para um commit com os mesmos arquivos desta versão', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const sha = /@([0-9a-f]{40})\/$/.exec(RESERVA)?.[1];
+  assert.ok(sha, 'RESERVA sem commit');
+  const sw = read('sw.js');
+  const files = JSON.parse(`[${/const FILES = \[([^\]]*)\]/s.exec(sw)[1].replace(/'/g, '"')}]`).map((f) => (f === './' ? 'index.html' : f));
+  const diferentes = files.filter((f) => {
+    const noCommit = execFileSync('git', ['show', `${sha}:${f}`], { cwd: new URL('.', root) });
+    return !noCommit.equals(execFileSync('git', ['show', `:${f}`], { cwd: new URL('.', root) }));
+  });
+  assert.deepEqual(diferentes, [], 'atualize RESERVA para o commit que tem estes arquivos');
 });
 
 test('sw.js guarda todos os módulos que o app usa (para abrir sem internet)', () => {

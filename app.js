@@ -379,11 +379,6 @@ function route() {
 window.addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && /^#m-/.test(location.hash)) keepAwake(true); });
 
-if ('serviceWorker' in navigator) {
-  const hadController = !!navigator.serviceWorker.controller;
-  // versão nova instalada: recarrega uma vez para já usar os arquivos novos
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) location.reload(); });
-  navigator.serviceWorker.register('sw.js').catch(() => {});
-}
+// o cache sem internet é registrado no index.html (funciona mesmo se este arquivo não abrir)
 await refresh(false);
 refresh(true);

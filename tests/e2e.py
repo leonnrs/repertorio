@@ -328,6 +328,25 @@ try:
         ctx3.close()
 
         check('sem erros de script', not errs, str(errs))
+
+        # servidor entrega um arquivo vazio (aconteceu com o GitHub Pages): não fica "Carregando" para sempre
+        ctx4 = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
+        ctx4.add_init_script(f"if(!localStorage.getItem('rep.csv'))localStorage.setItem('rep.csv',{json.dumps(csv)})")
+        vazio = {'on': True}
+        def talvez_vazio(route):
+            if vazio['on']: return route.fulfill(status=200, content_type='application/javascript', body='')
+            return route.continue_()
+        ctx4.route('**/lib/edit.js', talvez_vazio)
+        pg4 = ctx4.new_page(); pg4.goto('http://localhost:8765/')
+        try: pg4.wait_for_selector('#retry', timeout=15000); apareceu = True
+        except Exception: apareceu = False
+        check('arquivo vazio: mostra "Tentar de novo" em vez de carregar para sempre', apareceu, pg4.inner_text('#app'))
+        if apareceu:
+            vazio['on'] = False; pg4.click('#retry')
+            try: pg4.wait_for_selector('#list li', timeout=10000); abriu = True
+            except Exception: abriu = False
+            check('"Tentar de novo" abre o app quando o arquivo chega inteiro', abriu)
+        ctx4.close()
         b.close()
 finally:
     srv.terminate()
