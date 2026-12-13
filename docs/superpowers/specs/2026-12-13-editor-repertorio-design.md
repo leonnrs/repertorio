@@ -1,6 +1,6 @@
 # Editor do repertório pelo app — Design
 
-Data: 13/12/2026 · Status: design completo, aguardando aprovação do Leon.
+Data: 13/12/2026 · Status: design aprovado pelo Leon (13/12/2026); próximo passo: plano de construção.
 
 ## Onde o projeto está
 - App publicado: https://leonnrs.github.io/repertorio (PWA, offline, Chrome Android). Código neste repositório, branch `main`.
@@ -88,6 +88,7 @@ A tela "Cole o link CSV" vira "Conectar à planilha": campo **Endereço do scrip
 - **Corrigir acordes (o botão):** quando os acordes não batem com o TOM ORIGINAL (mesma detecção do aviso atual, `keyMismatch`), a tela da música e a seção Tons mostram "Os acordes parecem estar em G, mas o tom original é A. Transpor os acordes para A?" — grava CIFRA e/ou LETRA com os acordes transpostos de G para A; `TOM ORIGINAL` não muda. Precisa de internet e passa pela checagem de conflito.
 - **Escolher o tom de tocar:** na tela da música, −½/+½ continuam transpondo na hora. Quando o tom na tela é diferente do `TOM MASCULINO` salvo, aparece "Tocar sempre em E" — grava `TOM MASCULINO` = E (mantendo o capo que já estava escrito nele) e zera o ajuste local. Sem tocar nesse botão, o ajuste fica só no aparelho, como hoje. No formulário, a seção Tons edita os três campos diretamente.
 - O app mostra sempre qual é o tom original ("Original: A · tocando em C").
+- **Campo harmônico acompanha o tom na tela (pedido do Leon):** a faixa do campo harmônico no topo é sempre a do tom em que a música está sendo mostrada — ao abrir no TOM MASCULINO, a cada −½/+½, depois de "Tocar sempre em…" e depois de "Corrigir acordes". Nunca a do tom original quando se está tocando em outro. (Hoje a faixa já segue −½/+½; a regra nova de leitura não pode quebrar isso — cobrir com teste.) No editor de cifra, a paleta do pincel usa o campo do tom original, porque é nele que os acordes são guardados, e diz isso ("Acordes no tom original: A").
 
 ### Editor de cifra (abas Letra | Acordes)
 - **Ponto de partida:** se CIFRA está vazia e LETRA tem conteúdo, o editor abre já com partes e letra vindas da LETRA: cada linha de parte vira cabeçalho `[Nome (2x) (Dedilhado)]` (nome como está, sem os acordes e graus), linhas de letra copiadas, tabela de tons descartada (mesma detecção de `parseText`). Parte sem letra (ex.: "Pré-Refrão (2x)" repetido, "Intro") vira linha só de acordes já preenchida com a sequência da LETRA. Nada é gravado até "Salvar".
